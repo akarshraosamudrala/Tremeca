@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TREMERCA 3D Prototype</title>
+<meta name="claude:search" content="Interactive 3D demonstration of TREMERCA, a two-axis gimbal smart spoon with a tremor tracking phone app. Rotate the model, simulate hand tremor, explode the parts and step through a guided presentation. Dark navy with cyan accents.">
+<style>
+:root{color-scheme:dark;--bg:#081120;--card:#101c31;--line:#22344f;--tx:#e8f0fb;--mu:#93a8c4;--ac:#35d0e8;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,Segoe UI,Roboto,sans-serif}
+header,.wrap{max-width:1200px;margin:auto;padding:10px 14px}header,.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}h1{font-size:20px;letter-spacing:3px;margin:0 auto 0 0}h3{margin:0 0 6px;color:var(--ac)}
+button{background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:9px 13px;font:inherit;cursor:pointer}button.on{background:var(--ac);color:#04131c;border-color:var(--ac);font-weight:700}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:12px}@media(max-width:820px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+.stage{position:relative;height:500px;overflow:hidden;padding:0;touch-action:none;cursor:grab}.stage canvas{display:block}
+.lab{position:absolute;left:0;top:0;pointer-events:none;font-size:12px;background:#06101ecc;border:1px solid var(--ac);border-radius:5px;padding:1px 6px;white-space:nowrap}
+.flow{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.flow div{flex:1;min-width:120px;border:1px solid var(--line);border-radius:8px;padding:8px;text-align:center;font-size:13px}.flow div.on{border-color:var(--ac);background:#35d0e833}
+small,.mu{color:var(--mu)}.big{font-size:22px;font-weight:700}
+.phone{width:320px;max-width:100%;margin:auto;border:8px solid #000;border-radius:36px;background:#f5f8fc;color:#0b1b2e;padding:14px;min-height:540px;font-size:17px}
+.phone button{background:#e3ebf5;color:#0b1b2e;border-color:#c5d3e6}.phone button.on{background:#07677a;color:#fff}.phone canvas,.phone svg{width:100%;background:#fff;border-radius:10px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+</style></head><body><div id="root"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const {useState:useS,useEffect:useE,useRef:useR}=React,h=React.createElement,T=THREE;
+const init={mode:'normal',stab:true,parts:false,explode:false,run:true,reset:0};
+const FLOW=['1. Hand moves','2. MPU6050 senses','3. ESP32 calculates','4. Two servos counter-move','5. Spoon stays steadier'];
+
+function Scene({st}){
+const box=useR(),g=useR(),out=useR(),flow=useR(),S=useR(st);S.current=st;
+useE(()=>{
+ const el=box.current,R=new T.WebGLRenderer({antialias:true,alpha:true});R.setPixelRatio(Math.min(devicePixelRatio,2));el.appendChild(R.domElement);
+ const sc=new T.Scene(),cam=new T.PerspectiveCamera(40,1,.1,100);
+ sc.add(new T.HemisphereLight(0xdcefff,0x1a2438,.95));const dl=new T.DirectionalLight(0xffffff,.8);dl.position.set(3,6,5);sc.add(dl);
+ const grid=new T.GridHelper(14,28,0x1f4a68,0x152742);grid.position.y=-2.4;sc.add(grid);
+ const mat=(c,o={})=>new T.MeshStandardMaterial({color:c,metalness:.35,roughness:.4,...o});
+ const mesh=(geo,m,p,x=0,y=0,z=0)=>{const o=new T.Mesh(geo,m);o.position.set(x,y,z);p.add(o);return o};
+ const B=(a,b,c)=>new T.BoxGeometry(a,b,c);
+ const labels=[],moves=[];
+ const label=(text,o,dy=.4)=>{const d=document.createElement('div');d.className='lab';d.textContent=text;el.appendChild(d);labels.push({d,o,dy})};
+ const part=(p,x,y,z,off)=>{const q=new T.Group();q.position.set(x,y,z);p.add(q);moves.push({q,b:q.position.clone(),off:new T.Vector3(...off)});return q};
+ const handle=new T.Group();handle.rotation.order='ZXY';sc.add(handle);
+ const shellM=mat(0x8fd8ee,{transparent:true,side:T.DoubleSide,depthWrite:false});
+ [[0,1.6,Math.PI],[Math.PI,0,0]].forEach(([start,up])=>{
+  const half=part(handle,-.8,0,0,[0,up,0]);
+  const c=mesh(new T.CylinderGeometry(.55,.48,3.8,40,1,true,start,Math.PI),shellM,half);c.rotation.z=-Math.PI/2;});
+ const cap=mesh(new T.SphereGeometry(.48,32,16),mat(0x2c86a5),handle,-2.7);cap.scale.x=.6;
+ const bat=part(handle,-2,0,0,[-.6,-1.2,0]);mesh(B(1,.5,.6),mat(0xe0a526),bat);label('Battery (power)',bat);
+ const esp=part(handle,-.7,0,0,[-.3,-1.2,0]),espM=mat(0x17855a);mesh(B(1.1,.08,.65),espM,esp);mesh(B(.45,.14,.4),mat(0xb8c2cc,{metalness:.8}),esp,.15,.1);label('ESP32 (brain)',esp,.65);
+ const mpu=part(handle,.35,0,0,[0,-1.2,0]),mpuM=mat(0x6b4fd0);mesh(B(.45,.08,.45),mpuM,mpu);mesh(B(.16,.1,.16),mat(0x111111),mpu,0,.08);label('MPU6050 (motion sensor)',mpu);
+ const sM=mat(0x1769c2),hornM=mat(0xf2f5f8);
+ const s1=part(handle,1.05,0,0,[.3,-1.2,0]);mesh(B(.55,.45,.45),sM,s1);const h1=mesh(B(.08,.6,.12),hornM,s1,.34);label('Servo 1: ROLL',s1,-.45);
+ const roll=part(handle,1.6,0,0,[1,0,0]),metal=mat(0xaab8c8,{metalness:.8});
+ const ring=mesh(new T.TorusGeometry(.6,.07,12,48),metal,roll);ring.rotation.y=Math.PI/2;label('Gimbal ring',ring,.75);
+ const s2=part(roll,0,0,.72,[0,0,1]);mesh(B(.42,.42,.3),sM,s2);const h2=mesh(B(.6,.09,.06),hornM,s2,0,0,.19);label('Servo 2: PITCH',s2,-.45);
+ const pitch=part(roll,0,0,0,[.8,0,0]);
+ const rod=mesh(new T.CylinderGeometry(.05,.05,1.2,12),metal,pitch,0,0,0);rod.rotation.x=Math.PI/2;
+ const neck=mesh(new T.CylinderGeometry(.09,.13,1.3,16),metal,pitch,.65);neck.rotation.z=Math.PI/2;
+ const bowlG=new T.SphereGeometry(.65,40,20,0,Math.PI*2,Math.PI/2,Math.PI/2);bowlG.scale(1.3,.55,.95);
+ const bowl=mesh(bowlG,mat(0xd5dee8,{metalness:.75,side:T.DoubleSide}),pitch,2,.05);
+ const food=mesh(new T.CircleGeometry(.6,40),mat(0xe8a33d),pitch,2,-.08);food.rotation.x=-Math.PI/2;food.scale.set(1.3,.95,1);
+ label('Spoon head',bowl,.4);
+ const pts=[[-2,0],[-.7,.12],[.35,.12],[1.05,.25]].map(a=>new T.Vector3(a[0],a[1],0));
+ const wire=new T.Line(new T.BufferGeometry().setFromPoints(pts),new T.LineBasicMaterial({color:0xff6b6b}));handle.add(wire);
+ const dot=mesh(new T.SphereGeometry(.08,12,8),new T.MeshBasicMaterial({color:0x35d0e8}),handle);
+ let th,ph,dist;const home=()=>{th=.5;ph=1.15;dist=9.5};home();
+ const P=new Map();let pinch=0;const c=R.domElement;
+ c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);P.set(e.pointerId,e)};
+ c.onpointerup=c.onpointercancel=e=>{P.delete(e.pointerId);pinch=0};
+ c.onpointermove=e=>{const o=P.get(e.pointerId);if(!o)return;P.set(e.pointerId,e);
+  if(P.size>1){const [a,b]=[...P.values()],d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);if(pinch)dist*=pinch/d;pinch=d}
+  else{th-=(e.clientX-o.clientX)*.008;ph=Math.max(.15,Math.min(3,ph-(e.clientY-o.clientY)*.008))}
+  dist=Math.max(4,Math.min(20,dist))};
+ c.addEventListener('wheel',e=>{e.preventDefault();dist=Math.max(4,Math.min(20,dist*(1+e.deltaY*.001)))},{passive:false});
+ let t=0,last=performance.now(),amp=0,cr=0,cp=0,ex=0,raf,rs=0,hist=[];const v=new T.Vector3();
+ const loop=now=>{raf=requestAnimationFrame(loop);const s=S.current,dt=Math.min((now-last)/1000,.05);last=now;
+  if(s.reset!==rs){rs=s.reset;home();cr=cp=amp=0;hist=[]}
+  const w=el.clientWidth,H=el.clientHeight;if(!w)return;R.setSize(w,H);cam.aspect=w/H;cam.updateProjectionMatrix();
+  const d=dist*Math.max(1,1.25/cam.aspect);cam.position.set(.7+d*Math.sin(ph)*Math.sin(th),d*Math.cos(ph),d*Math.sin(ph)*Math.cos(th));cam.lookAt(.7,0,0);
+  ex+=((s.explode?1:0)-ex)*.08;moves.forEach(m=>m.q.position.copy(m.b).addScaledVector(m.off,ex));
+  if(s.run){t+=dt;amp+=((s.mode==='tremor'?1:0)-amp)*.06;
+   const r=amp*(.24*Math.sin(15*t)+.06*Math.sin(23*t))+.015*Math.sin(1.3*t),p=amp*.17*Math.sin(13*t+1)+.012*Math.sin(t);
+   handle.rotation.x=r;handle.rotation.z=p;handle.position.y=amp*.08*Math.sin(17*t);
+   const k=Math.min(1,dt*55);cr+=((s.stab?r:0)-cr)*k;cp+=((s.stab?p:0)-cp)*k;
+   roll.rotation.x=-cr;pitch.rotation.z=-cp;h1.rotation.x=-cr*2;h2.rotation.z=-cp*2;
+   const deg=a=>a*180/Math.PI;hist.push([deg(r),deg(r-cr)]);if(hist.length>160)hist.shift();
+   out.current.textContent=`Handle roll ${deg(r).toFixed(0)}°  pitch ${deg(p).toFixed(0)}°\nServo 1 ${deg(-cr).toFixed(0)}°  Servo 2 ${deg(-cp).toFixed(0)}°`;
+   const step=s.mode==='tremor'?Math.floor(t/1.1)%5:-1;
+   [...flow.current.children].forEach((n,i)=>n.className=i===step?'on':'');
+   mpuM.emissive.set(step===1?0x8866ff:0);espM.emissive.set(step===2?0x22cc88:0);sM.emissive.set(step===3?0x1188ff:0);
+   const u=(t*.9)%1*3,i=Math.floor(u);dot.position.lerpVectors(pts[i],pts[i+1],u-i);
+   const x=g.current.getContext('2d');x.clearRect(0,0,280,110);
+   [['#ff7b72',0],['#35d0e8',1]].forEach(([col,j])=>{x.strokeStyle=col;x.lineWidth=2;x.beginPath();hist.forEach((a,n)=>x.lineTo(n*1.75,55-a[j]*2.8));x.stroke()});
+  }
+  const inside=s.parts||s.explode;shellM.opacity=inside?.16:.93;shellM.depthWrite=!inside;
+  wire.visible=dot.visible=inside&&ex<.1;
+  R.render(sc,cam);
+  labels.forEach(l=>{l.o.getWorldPosition(v);v.y+=l.dy;v.project(cam);l.d.style.display=inside?'':'none';l.d.style.transform=`translate(-50%,-50%) translate(${(v.x+1)*w/2}px,${(1-v.y)*H/2}px)`});
+ };raf=requestAnimationFrame(loop);
+ return()=>{cancelAnimationFrame(raf);R.dispose();el.innerHTML=''};
+},[]);
+return h('div',null,
+ h('div',{className:'grid'},h('div',{className:'card stage',ref:box}),
+  h('div',{className:'card'},h('h3',null,st.mode==='tremor'?(st.stab?'Tremor: stabiliser ON':'Tremor: stabiliser OFF'):'Normal movement'),
+   h('pre',{ref:out,style:{whiteSpace:'pre-wrap'}}),h('canvas',{ref:g,width:280,height:110,style:{width:'100%'}}),
+   h('div',null,h('span',{style:{color:'#ff7b72'}},'— handle shake  '),h('span',{style:{color:'#35d0e8'}},'— spoon head tilt')),
+   h('p',{className:'mu'},'Simulated signals, shown in slow motion. Not measured results.'),
+   h('p',{className:'mu'},'Drag to rotate. Scroll or pinch to zoom.'))),
+ h('div',{className:'flow',ref:flow},FLOW.map(f=>h('div',{key:f},f))));
+}
+
+const INFO=[['MPU6050','The sense of balance. Its accelerometer feels tilt and acceleration; its gyroscope feels how fast the handle turns.'],
+['ESP32','The brain. It reads the sensor many times a second and decides how to move the motors.'],
+['Servo motors','Small motors that turn to an exact angle. One handles roll (side to side tilt), one handles pitch (up and down).'],
+['Two-axis gimbal','A pivoting joint. The head can turn separately from the handle on two axes.'],
+['PID controller','The correction recipe in the ESP32. P reacts to the error now, I fixes error that builds up, D reacts to how fast it is changing. Example: handle tips 10° right, so the servo turns about 10° left.'],
+['Bluetooth Low Energy','A low-power wireless link that sends tremor data and alerts to the phone app.'],
+['Battery','Powers the ESP32, sensor and servos.']];
+const System=()=>h('div',null,h('h3',null,'System architecture'),
+ h('div',{className:'flow'},['Hand movement','IMU sensor (MPU6050)','ESP32 + PID','Servo motors + gimbal','Stabilised spoon'].map((x,i)=>h('div',{key:x},(i?'→ ':'')+x))),
+ h('div',{className:'flow'},['Spoon (ESP32)','⇄ Bluetooth Low Energy ⇄','Smartphone app: record, trends, report, alert'].map(x=>h('div',{key:x},x))),
+ h('p',{className:'mu'},'Feedback loop: sense → compare with level → correct → sense again.'),
+ h('div',{className:'cards'},INFO.map(([a,b])=>h('div',{className:'card',key:a},h('h3',null,a),b))));
+
+const DAYS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],FQ=[5.1,4.8,5.3,5,4.6,5.2,4.9],ST=[6,5,7,6,4,6,5];
+function makePDF(){
+ const lines=['TREMERCA - SAMPLE TREMOR REPORT','SIMULATED DATA - NOT A MEDICAL RECORD','','Patient: Sample User','Period: 7 days',''].concat(DAYS.map((d,i)=>`${d}: frequency ${FQ[i]} Hz, strength ${ST[i]}/10`),['','For discussion with a doctor. This app does not diagnose.']);
+ const body='BT /F1 13 Tf 60 780 Td 20 TL '+lines.map(l=>`(${l}) Tj T*`).join(' ')+' ET';
+ const o=['<</Type/Catalog/Pages 2 0 R>>','<</Type/Pages/Kids[3 0 R]/Count 1>>','<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>',`<</Length ${body.length}>>stream\n${body}\nendstream`,'<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>'];
+ let s='%PDF-1.4\n';const at=o.map((x,i)=>{const p=s.length;s+=`${i+1} 0 obj\n${x}\nendobj\n`;return p});
+ const xr=s.length;s+='xref\n0 6\n0000000000 65535 f \n'+at.map(p=>String(p).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n${xr}\n%%EOF`;return s;
+}
+async function savePDF(say){
+ try{const data=makePDF(),name='TREMERCA-sample-report.pdf';
+  const d=window.claude&&window.claude.use?await window.claude.use('downloads'):null;
+  if(d)await d.save({filename:name,data});
+  else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/pdf'}));a.download=name;a.click()}
+  say('PDF export requested.');
+ }catch(e){say('The PDF was not saved.')}
+}
+function Record(){
+ const [left,set]=useS(30),[on,setOn]=useS(false),cv=useR(),t=useR(0);
+ useE(()=>{if(!on)return;const a=setInterval(()=>{t.current+=.05;const x=cv.current.getContext('2d');x.clearRect(0,0,280,120);x.strokeStyle='#07677a';x.lineWidth=2;x.beginPath();
+   for(let i=0;i<280;i++){const u=t.current+i/140;x.lineTo(i,60+32*Math.sin(2*Math.PI*5*u)+8*Math.sin(19*u))}x.stroke()},50),
+  b=setInterval(()=>set(v=>Math.max(0,v-1)),1000);return()=>{clearInterval(a);clearInterval(b)}},[on]);
+ useE(()=>{if(left===0)setOn(false)},[left]);
+ return h('div',null,h('h2',null,'Record tremor'),h('div',{className:'big'},left+' s'),h('canvas',{ref:cv,width:280,height:120}),
+  h('p',{className:'big'},on||left===0?'5.0 Hz':'-- Hz'),h('p',null,left===0?'Recording complete.':'Hold the spoon steady. Simulated reading.'),
+  h('button',{className:'on',onClick:()=>{if(!on){set(30);setOn(true)}else setOn(false)}},on?'Stop':'Start 30-second recording'));
+}
+const Chart=(data,max,title)=>h('div',null,h('b',null,title),h('svg',{viewBox:'0 0 280 120'},data.map((v,i)=>h('g',{key:i},
+ h('rect',{x:12+i*38,y:100-v/max*80,width:24,height:v/max*80,fill:'#07677a'}),h('text',{x:24+i*38,y:95-v/max*80,fontSize:11,textAnchor:'middle'},v),h('text',{x:24+i*38,y:114,fontSize:11,textAnchor:'middle'},DAYS[i])))));
+function Alert(){
+ const [n,set]=useS(10),[res,setR]=useS('');
+ useE(()=>{if(res)return;if(n===0){setR('sent');return}const a=setTimeout(()=>set(n-1),1000);return()=>clearTimeout(a)},[n,res]);
+ return h('div',{style:{textAlign:'center'}},h('h2',{style:{color:'#b3261e'}},'⚠ Severe tremor detected'),
+  res?h('div',null,h('p',{className:'big'},res==='ok'?'Alert cancelled':'Alert sent to emergency contact'),h('p',null,'Simulation: no real message is sent.'),h('button',{onClick:()=>{set(10);setR('')}},'Run again'))
+  :h('div',null,h('div',{style:{fontSize:80,fontWeight:800}},n),h('p',null,'Sending alert when the countdown ends'),
+   h('button',{className:'on',style:{width:'100%',fontSize:24,marginBottom:12},onClick:()=>setR('ok')},'I AM OK'),
+   h('button',{style:{width:'100%',fontSize:24,background:'#b3261e',color:'#fff'},onClick:()=>setR('sent')},'SEND ALERT')));
+}
+function Phone({tab,setTab}){
+ const [msg,say]=useS('');
+ return h('div',{className:'phone'},h('div',{className:'row'},['Record','Trends','Report','Alert'].map(n=>h('button',{key:n,className:tab===n?'on':'',onClick:()=>setTab(n),style:{fontSize:13,padding:'7px 9px'}},n))),
+  tab==='Record'?h(Record):tab==='Alert'?h(Alert):tab==='Trends'?h('div',null,h('h2',null,'7-day trends'),Chart(FQ,6,'Frequency (Hz)'),Chart(ST,10,'Strength (out of 10)'),h('p',null,'Sample data.')):
+  h('div',null,h('h2',null,'Doctor report'),h('p',null,'Sample User · last 7 days'),h('p',null,'Average frequency: 5.0 Hz',h('br'),'Average strength: 5.6 / 10',h('br'),'Highest strength: Wednesday'),h('p',null,'Sample data, not a diagnosis.'),h('button',{className:'on',onClick:()=>savePDF(say)},'Export PDF'),h('p',null,msg)));
+}
+
+const STAGES=[
+['The problem','Hand tremors make eating hard. Food spills, and people may lose independence. Watch the shake with no correction.','3D',{mode:'tremor',stab:false}],
+['Our smart spoon','TREMERCA pairs a gyro-stabilised spoon with a tremor tracker app and emergency alert.','3D',{}],
+['Inside the spoon','The handle holds the battery, ESP32 and MPU6050. Two servos drive the gimbal that carries the spoon head.','3D',{parts:true,explode:true}],
+['Normal movement','When the hand is steady, the gimbal stays near its centre and the head stays level.','3D',{parts:true}],
+['Hand tremor','Now the handle shakes. The MPU6050 senses it, the ESP32 calculates, and the servos respond. The head stays comparatively level.','3D',{mode:'tremor',parts:true}],
+['Counter movement','If the handle tips right, servo 1 turns the head left. If it tips up, servo 2 turns the head down. Compare the red and blue lines.','3D',{mode:'tremor',parts:true}],
+['Tracking app','The app records 30 seconds of movement and shows weekly trends and a report. Values here are simulated.','App',{},'Record'],
+['Emergency alert','For a severe tremor, the user can answer I AM OK. Otherwise an alert is sent after the countdown.','App',{},'Alert'],
+['The complete system','Sense, process, correct, and share with the phone over Bluetooth Low Energy.','How it works',{}]];
+
+function App(){
+ const [view,setView]=useS('3D'),[st,set]=useS(init),[tab,setTab]=useS('Record'),[i,setI]=useS(-1),[demo,setDemo]=useS(0);
+ const up=p=>{setDemo(0);set(s=>({...s,run:true,...p}))};
+ useE(()=>{if(!demo)return;set(s=>({...s,run:true,parts:true,explode:false,mode:'normal',stab:true}));
+  const a=setTimeout(()=>set(s=>({...s,mode:'tremor',stab:false})),4000),b=setTimeout(()=>set(s=>({...s,stab:true})),9000);return()=>{clearTimeout(a);clearTimeout(b)}},[demo]);
+ const go=n=>{const x=STAGES[n];setI(n);setDemo(0);setView(x[2]);set(s=>({...init,reset:s.reset+1,...x[3]}));if(x[4])setTab(x[4])};
+ const btn=(label,fn,on)=>h('button',{key:label,className:on?'on':'',onClick:fn},label);
+ return h('div',null,h('header',null,h('h1',null,'TREMERCA'),['3D','How it works','App'].map(v=>btn(v,()=>setView(v),view===v)),btn(i<0?'▶ Presentation mode':'Exit presentation',()=>i<0?go(0):setI(-1))),
+  h('div',{className:'wrap'},
+   i>=0&&h('div',{className:'card',style:{marginBottom:10}},h('h3',null,`${i+1}/9  ${STAGES[i][0]}`),h('p',{style:{fontSize:18,margin:'0 0 8px'}},STAGES[i][1]),h('div',{className:'row'},btn('← Back',()=>go(Math.max(0,i-1))),btn('Next →',()=>go(Math.min(8,i+1)),true))),
+   h('div',{style:{display:view==='3D'?'':'none'}},
+    h('div',{className:'row',style:{marginBottom:10}},
+     btn('Start demonstration',()=>{setDemo(Date.now())},!!demo),btn('Stop demonstration',()=>up({run:false}),!st.run),
+     btn('Normal movement',()=>up({mode:'normal'}),st.mode==='normal'),btn('Simulate hand tremor',()=>up({mode:'tremor'}),st.mode==='tremor'),
+     btn('Stabiliser: '+(st.stab?'ON':'OFF'),()=>up({stab:!st.stab})),btn('Show internal components',()=>up({parts:!st.parts}),st.parts),
+     btn('Exploded view',()=>up({explode:!st.explode}),st.explode),btn('Reset model',()=>{setDemo(0);set(s=>({...init,reset:s.reset+1}))})),
+    h(Scene,{st})),
+   view==='How it works'&&h(System),view==='App'&&h(Phone,{key:i,tab,setTab})));
+}
+ReactDOM.createRoot(document.getElementById('root')).render(h(App));
+</script></body></html>
